@@ -1,21 +1,24 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: apache-demo
+  name: apache-demo-green
   labels:
     app: apache-demo
+    version: green
 spec:
   replicas: 1
   selector:
     matchLabels:
       app: apache-demo
+      version: green
   template:
     metadata:
       labels:
         app: apache-demo
+        version: green
     spec:
       containers:
-        - name: apache
+        - name: apache-demo
           image: oneiran/apache-demo:latest
           imagePullPolicy: Always
           ports:
@@ -32,4 +35,5 @@ spec:
               path: /
               port: http
             initialDelaySeconds: 15
-            periodSeconds: 20
+            periodSeconds: 10
+            failureThreshold: 3

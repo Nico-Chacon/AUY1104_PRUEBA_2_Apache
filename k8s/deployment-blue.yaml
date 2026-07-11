@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: apache-demo-blue
+  labels:
+    app: apache-demo
+    version: blue
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: apache-demo
+      version: blue
+  template:
+    metadata:
+      labels:
+        app: apache-demo
+        version: blue
+    spec:
+      containers:
+        - name: apache-demo
+          image: oneiran/apache-demo:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 3

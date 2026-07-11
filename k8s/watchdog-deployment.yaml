@@ -1,0 +1,86 @@
+# ─────────────────────────────────────────────────────────────────────────
+# WATCHDOG DE AUTO-REMEDIACIÓN ("Prueba de Fuego")
+#
+# Por qué existe: el pipeline de GitHub Actions solo corre cuando hay un
+# push/dispatch. Durante la defensa, el docente va a romper algo EN VIVO
+# directamente en el clúster (sin pasar por un nuevo despliegue), así que
+# necesitamos algo corriendo DENTRO del clúster, todo el tiempo, que:
+#
+#   1. Detecta qué color está activo en apache-demo-service.
+#   2. Cada 15s, golpea el Service dedicado de ESE color (apache-demo-blue-svc u
+#      apache-demo-green-svc) y mide status HTTP + latencia.
+#   3. Si detecta 3 fallos seguidos (error 500, timeout, latencia alta),
+#      hace un PATCH al Service público para volver al OTRO color
+#      (asumiendo que el otro color es la última versión conocida buena)
+#      y deja un log claro de la acción.
+#
+# Nota: para fallas de tipo "el proceso se cae" (CrashLoopBackOff), K8s ya
+# se auto-repara solo gracias al livenessProbe + reinicio automático del
+# contenedor (no necesita al watchdog). El watchdog cubre el caso en que el
+# pod sigue "vivo" pero responde mal (500 / lento) — que es más difícil de
+# detectar sin un chequeo activo.
+# ─────────────────────────────────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: apache-demo-watchdog
+  labels:
+    app: apache-demo-watchdog
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: apache-demo-watchdog
+  template:
+    metadata:
+      labels:
+        app: apache-demo-watchdog
+    spec:
+      serviceAccountName: apache-demo-watchdog-sa
+      containers:
+        - name: watchdog
+          image: alpine/k8s:1.28.2
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -u
+              FAILS=0
+              THRESHOLD=3
+              echo "Watchdog iniciado. Chequeando salud cada 15s..."
+
+              while true; do
+                CURRENT=$(kubectl get service apache-demo-service -o jsonpath='{.spec.selector.version}' 2>/dev/null || echo "blue")
+                if [ "$CURRENT" = "blue" ]; then
+                  TARGET_SVC="apache-demo-blue-svc"
+                  OTHER="green"
+                else
+                  TARGET_SVC="apache-demo-green-svc"
+                  OTHER="blue"
+                fi
+
+                STATUS=$(curl -o /dev/null -s -w "%{http_code}" --max-time 3 "http://${TARGET_SVC}/" || echo "000")
+                LATENCY=$(curl -o /dev/null -s -w "%{time_total}" --max-time 3 "http://${TARGET_SVC}/" || echo "999")
+
+                OK=1
+                if [ "$STATUS" != "200" ]; then OK=0; fi
+                LAT_BAD=$(awk -v l="$LATENCY" 'BEGIN{print (l>2.0)?1:0}')
+                if [ "$LAT_BAD" = "1" ]; then OK=0; fi
+
+                if [ "$OK" = "1" ]; then
+                  if [ "$FAILS" -gt 0 ]; then
+                    echo "$(date -u +%FT%TZ) Recuperado. Reiniciando contador de fallos."
+                  fi
+                  FAILS=0
+                else
+                  FAILS=$((FAILS+1))
+                  echo "$(date -u +%FT%TZ) FALLO detectado en '${CURRENT}' (status=$STATUS latencia=${LATENCY}s). Fallos consecutivos: ${FAILS}/${THRESHOLD}"
+                fi
+
+                if [ "$FAILS" -ge "$THRESHOLD" ]; then
+                  echo "$(date -u +%FT%TZ) *** AUTO-HEALING *** Umbral superado en '${CURRENT}'. Revirtiendo tráfico público a '${OTHER}'."
+                  kubectl patch service apache-demo-service -p "{\"spec\":{\"selector\":{\"app\":\"apache-demo\",\"version\":\"${OTHER}\"}}}"
+                  FAILS=0
+                fi
+
+                sleep 15
+              done
