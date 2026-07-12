@@ -1,60 +1,18 @@
-# Service público: por donde entra el tráfico real de usuarios.
-# Su selector.version es lo único que cambia entre despliegues (blue <-> green).
-# NOTA: si este Service no existe aún (primer despliegue), el pipeline lo crea
-# con selector "blue" (ver job determine-color en la plantilla reutilizable).
 apiVersion: v1
 kind: Service
+
 metadata:
-  name: apache-demo-service
-  labels:
-    app: apache-demo
+  name: demo-api-service
+
 spec:
   type: NodePort
+
   selector:
-    app: apache-demo
+    app: demo-api
     version: blue
+
   ports:
-    - name: http
-      port: 80
-      targetPort: http
-      nodePort: 30090
----
-# Service dedicado a "blue": permite golpear ESA versión directamente,
-# sin pasar por el tráfico real, para la Validación de Salud del pipeline
-# y para que el watchdog pueda diagnosticar cada color por separado.
-apiVersion: v1
-kind: Service
-metadata:
-  name: apache-demo-blue-svc
-  labels:
-    app: apache-demo
-    version: blue
-spec:
-  type: NodePort
-  selector:
-    app: apache-demo
-    version: blue
-  ports:
-    - name: http
-      port: 80
-      targetPort: http
-      nodePort: 30091
----
-# Service dedicado a "green": mismo propósito que el de arriba, para green.
-apiVersion: v1
-kind: Service
-metadata:
-  name: apache-demo-green-svc
-  labels:
-    app: apache-demo
-    version: green
-spec:
-  type: NodePort
-  selector:
-    app: apache-demo
-    version: green
-  ports:
-    - name: http
-      port: 80
-      targetPort: http
-      nodePort: 30092
+
+  - port: 3000
+    targetPort: 3000
+    nodePort: 30090

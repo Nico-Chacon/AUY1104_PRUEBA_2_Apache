@@ -1,20 +1,25 @@
+name: Client Deploy V3
 on:
   push:
     tags:
-      - "v*.*.*"     
+      - "v*.*.*"
   workflow_dispatch:
-
+    inputs:
+      env_vars:
+        required: false
+        type: string
+        default: "LOG_LEVEL=debug APP_ENV=production"
 jobs:
-  usar-receta-compartida:
-    
-    uses: Nico-Chacon/AUY1104_PRUEBA_2_Primary/.github/workflows/deploy-api.yaml@main
+  deploy:
+    uses: TU_USUARIO_GITHUB/AUY1104_PRUEBA_2_Primary/.github/workflows/deploy-api.yaml@main
     with:
-      image-name: apache-demo
+      image-name: demo-api
       image-tag: ${{ github.ref_name }}
       k3s-server-public-ip: ${{ vars.K3S_SERVER_PUBLIC_IP }}
-      app-name: apache-demo  
+      environment: production
+      namespace: default
+      env_vars: ${{ inputs.env_vars }}
     secrets:
       DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
       DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
       EA2_SSH_PRIVATE_KEY: ${{ secrets.EA2_SSH_PRIVATE_KEY }}
-    
